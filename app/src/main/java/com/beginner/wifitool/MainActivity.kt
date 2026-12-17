@@ -2,7 +2,6 @@ package com.beginner.wifitool
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -16,281 +15,450 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.*
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
 
+    private val bg = Color.rgb(7, 13, 27)
+    private val panel = Color.rgb(16, 27, 47)
+    private val cyan = Color.rgb(42, 220, 235)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(151, 170, 195)
+
+    private lateinit var root: LinearLayout
+    private lateinit var content: LinearLayout
     private lateinit var wifiManager: WifiManager
-    private lateinit var status: TextView
-    private lateinit var info: TextView
-    private lateinit var permissionNote: TextView
+    private lateinit var connectivity: ConnectivityManager
 
     private val handler = Handler(Looper.getMainLooper())
+    private val executor = Executors.newSingleThreadExecutor()
 
-    private val updater = object : Runnable {
-        override fun run() {
-            refreshInfo()
-            handler.postDelayed(this, 5000)
-        }
-    }
-
-    private val bg = Color.rgb(10, 13, 28)
-    private val card = Color.rgb(22, 28, 49)
-    private val pink = Color.rgb(90, 190, 255)
-    private val white = Color.WHITE
-    private val muted = Color.rgb(170, 183, 205)
+    private var currentPage = "Home"
+    private var pingText = "Not tested"
+    private var testing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        wifiManager =
-            applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-        createDashboard()
-        checkPermission()
-        refreshInfo()
+        buildLayout()
+        showHome()
+        refreshWifi()
+
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                refreshWifi()
+                handler.postDelayed(this, 5000)
+            }
+        }, 5000)
+
+        if (android.os.Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), 101
+            )
+        }
     }
 
-    private fun createDashboard() {
-        val scroll = ScrollView(this)
-        scroll.setBackgroundColor(bg)
-
-        val root = LinearLayout(this).apply {
+    private fun buildLayout() {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(30), dp(20), dp(24))
+            setBackgroundColor(bg)
         }
 
-        val heading = TextView(this).apply {
-            text = "WIFI TOOL"
-            textSize = 30f
-            setTextColor(white)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            letterSpacing = 0.08f
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(22, 24, 22, 16)
         }
-        root.addView(heading)
+
+        val brand = TextView(this).apply {
+            text = "WIFI TOOL"
+            textSize = 25f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.12f
+        }
 
         val subtitle = TextView(this).apply {
             text = "SMART NETWORK DIAGNOSTICS"
-            textSize = 11f
-            letterSpacing = 0.13f
-            setTextColor(pink)
-            setPadding(0, dp(5), 0, dp(20))
-        }
-        root.addView(subtitle)
-
-        status = TextView(this).apply {
-            text = "● CHECKING NETWORK..."
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(pink)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(card, 16)
-        }
-        root.addView(status, matchWrap())
-
-        val section = TextView(this).apply {
-            text = "  NETWORK OVERVIEW"
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(white)
-            setPadding(0, dp(24), 0, dp(12))
-        }
-        root.addView(section)
-
-        info = TextView(this).apply {
-            text = "Preparing Wi-Fi diagnostics..."
-            textSize = 14f
-            setTextColor(white)
-            setLineSpacing(dp(5).toFloat(), 1f)
-            setPadding(dp(18), dp(20), dp(18), dp(20))
-            background = rounded(card, 18)
-        }
-        root.addView(info, matchWrap())
-
-        permissionNote = TextView(this).apply {
-            text = "Location permission is used only to display Android-restricted Wi-Fi information."
-            textSize = 12f
-            setTextColor(muted)
-            setPadding(dp(4), dp(16), dp(4), dp(8))
-        }
-        root.addView(permissionNote)
-
-        val refresh = Button(this).apply {
-            text = "↻   REFRESH NETWORK"
-            textSize = 14f
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(36, 105, 170), 14)
-            setOnClickListener { refreshInfo() }
-        }
-        val buttonParams = matchWrap()
-        buttonParams.topMargin = dp(12)
-        root.addView(refresh, buttonParams)
-
-        val footer = TextView(this).apply {
-            text = "\nWIFI TOOL  •  VERSION 1.1\nCREATOR: MD ASHIQUR RAHMAN"
-            textSize = 11f
-            gravity = Gravity.CENTER
-            letterSpacing = 0.06f
-            setTextColor(muted)
-            setPadding(0, dp(26), 0, dp(10))
-        }
-        root.addView(footer)
-
-        scroll.addView(root)
-        setContentView(scroll)
-    }
-
-    private fun checkPermission() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-            == PackageManager.PERMISSION_GRANTED) {
-            permissionNote.text = "Wi-Fi information permission is active."
-            return
+            textSize = 10f
+            setTextColor(cyan)
+            letterSpacing = 0.16f
+            setPadding(0, 5, 0, 0)
         }
 
-        AlertDialog.Builder(this)
-            .setTitle("Wi-Fi information permission")
-            .setMessage(
-                "Android requires Location permission to show certain Wi-Fi details, " +
-                "such as the connected network name. This app does not need your " +
-                "contacts, SMS, or phone-call permissions."
+        header.addView(brand)
+        header.addView(subtitle)
+        root.addView(header)
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 8, 18, 12)
+        }
+
+        val scroll = ScrollView(this)
+        scroll.addView(content)
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
             )
-            .setPositiveButton("Continue") { _, _ ->
-                requestPermissions(
-                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
-                    101
-                )
-            }
-            .setNegativeButton("Not now") { _, _ ->
-                permissionNote.text =
-                    "Permission not granted. Basic network status will still work."
-                refreshInfo()
-            }
-            .show()
-    }
+        )
 
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(8, 10, 8, 12)
+            background = rounded(panel, 22)
+        }
 
-        if (requestCode == 101) {
-            permissionNote.text =
-                if (grantResults.isNotEmpty() &&
-                    grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                    "Wi-Fi information permission is active."
-                } else {
-                    "Permission not granted. Basic network status will still work."
+        listOf("Home", "Diagnose", "History").forEach { page ->
+            val button = TextView(this).apply {
+                text = when (page) {
+                    "Home" -> "⌂\nHOME"
+                    "Diagnose" -> "⌁\nDIAGNOSE"
+                    else -> "◷\nHISTORY"
                 }
-            refreshInfo()
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(if (page == currentPage) cyan else muted)
+                setPadding(10, 5, 10, 5)
+                setOnClickListener { openPage(page) }
+            }
+            nav.addView(button, LinearLayout.LayoutParams(0, 55, 1f))
+        }
+
+        val navWrap = LinearLayout(this).apply {
+            setPadding(16, 8, 16, 12)
+            setBackgroundColor(bg)
+            addView(nav, LinearLayout.LayoutParams(-1, -2))
+        }
+
+        root.addView(navWrap)
+        setContentView(root)
+    }
+
+    private fun openPage(page: String) {
+        currentPage = page
+        when (page) {
+            "Home" -> showHome()
+            "Diagnose" -> showDiagnose()
+            "History" -> showHistory()
         }
     }
 
-    private fun refreshInfo() {
-        val cm = getSystemService(Context.CONNECTIVITY_SERVICE)
-                as ConnectivityManager
+    private fun clearContent() {
+        content.removeAllViews()
+    }
 
-        val network = cm.activeNetwork
-        val caps = cm.getNetworkCapabilities(network)
-
-        val connected = caps != null &&
-            (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
-             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-
-        status.text = if (connected) {
-            "● NETWORK CONNECTED"
-        } else {
-            "● NO NETWORK CONNECTION"
+    private fun title(text: String) {
+        val view = TextView(this).apply {
+            this.text = text
+            textSize = 21f
+            setTextColor(white)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 12, 0, 14)
         }
+        content.addView(view)
+    }
 
-        val wifiConnected = caps?.hasTransport(
-            NetworkCapabilities.TRANSPORT_WIFI
-        ) == true
-
-        if (!wifiConnected) {
-            info.text =
-                "WIFI STATUS\n\nNot connected to Wi-Fi.\n\n" +
-                "Internet: ${if (connected) "Available" else "Unavailable"}"
-            return
-        }
-
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
-            info.text =
-                "Wi-Fi is connected.\n\nGrant Location permission to view Wi-Fi details."
-            return
-        }
-
-        try {
-            @Suppress("DEPRECATION")
-            val wifi = wifiManager.connectionInfo
-
-            @Suppress("DEPRECATION")
-            val dhcp = wifiManager.dhcpInfo
-
-            val ssid = wifi.ssid?.replace("\"", "") ?: "Unavailable"
-            val rssi = wifi.rssi
-            val speed = wifi.linkSpeed
-            val frequency = wifi.frequency
-
-            info.text =
-                "WIFI DETAILS\n\n" +
-                "SSID: $ssid\n\n" +
-                "Signal: $rssi dBm\n\n" +
-                "Link Speed: $speed Mbps\n\n" +
-                "Frequency: $frequency MHz\n\n" +
-                "Local IP: ${intToIp(dhcp.ipAddress)}\n\n" +
-                "Gateway: ${intToIp(dhcp.gateway)}\n\n" +
-                "DNS 1: ${intToIp(dhcp.dns1)}\n\n" +
-                "DNS 2: ${intToIp(dhcp.dns2)}\n\n" +
-                "Updated: ${
-                    SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-                        .format(Date())
-                }"
-        } catch (e: Exception) {
-            info.text = "Could not read Wi-Fi details.\n${e.message}"
+    private fun card(): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 16, 18, 16)
+            background = rounded(panel, 20)
+            elevation = 3f
         }
     }
 
-    private fun intToIp(value: Int): String {
-        if (value == 0) return "Unavailable"
-        return "${value and 255}.${value shr 8 and 255}." +
-               "${value shr 16 and 255}.${value shr 24 and 255}"
+    private fun text(
+        value: String,
+        size: Float = 14f,
+        color: Int = white,
+        bold: Boolean = false
+    ): TextView {
+        return TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+
+    private fun addGap(height: Int = 12) {
+        content.addView(View(this), LinearLayout.LayoutParams(1, height))
     }
 
     private fun rounded(color: Int, radius: Int): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
-            cornerRadius = dp(radius).toFloat()
+            cornerRadius = radius.toFloat()
+            setStroke(1, Color.rgb(35, 64, 88))
         }
     }
 
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    private fun matchWrap() =
-        LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-
-    override fun onResume() {
-        super.onResume()
-        handler.removeCallbacks(updater)
-        handler.post(updater)
+    private fun isConnected(): Boolean {
+        val network = connectivity.activeNetwork ?: return false
+        val caps = connectivity.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
-    override fun onPause() {
-        super.onPause()
-        handler.removeCallbacks(updater)
+    private fun showHome() {
+        clearContent()
+        title("Network Overview")
+
+        val signalCard = card()
+        signalCard.gravity = Gravity.CENTER
+        signalCard.addView(
+            text("WI-FI SIGNAL", 12f, muted, true)
+        )
+
+        val signal = TextView(this).apply {
+            text = "◉"
+            textSize = 76f
+            gravity = Gravity.CENTER
+            setTextColor(cyan)
+            setPadding(0, 12, 0, 5)
+        }
+        signalCard.addView(signal)
+
+        val state = TextView(this).apply {
+            text = if (isConnected()) "CONNECTED" else "NOT CONNECTED"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(if (isConnected()) cyan else Color.RED)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        signalCard.addView(state)
+
+        val details = TextView(this).apply {
+            text = "Signal strength updates automatically"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            setPadding(0, 7, 0, 3)
+        }
+        signalCard.addView(details)
+
+        content.addView(signalCard)
+        addGap()
+
+        val info = card()
+        info.addView(text("CONNECTION DETAILS", 13f, cyan, true))
+        info.addView(text("Network: ${getSsid()}", 14f).apply {
+            setPadding(0, 13, 0, 8)
+        })
+        info.addView(text("Signal: ${getRssi()} dBm", 14f, muted))
+        info.addView(text("Link speed: ${getSpeed()} Mbps", 14f, muted).apply {
+            setPadding(0, 8, 0, 0)
+        })
+        info.addView(text("Frequency: ${getFrequency()} MHz", 14f, muted).apply {
+            setPadding(0, 8, 0, 0)
+        })
+        content.addView(info)
+
+        addGap()
+        val ip = card()
+        ip.addView(text("DEVICE NETWORK", 13f, cyan, true))
+        ip.addView(text("Local IP: ${getIp()}", 14f, muted).apply {
+            setPadding(0, 12, 0, 8)
+        })
+        ip.addView(text("Gateway: ${getGateway()}", 14f, muted))
+        content.addView(ip)
+
+        addGap()
+        val refresh = actionButton("↻   REFRESH NETWORK")
+        refresh.setOnClickListener {
+            refreshWifi()
+            showHome()
+        }
+        content.addView(refresh)
+
+        addGap(18)
+        content.addView(
+            text("Created by MD ASHIQUR RAHMAN", 11f, muted).apply {
+                gravity = Gravity.CENTER
+            }
+        )
+        content.addView(
+            text("WIFI TOOL  •  VERSION 2.0", 10f, cyan).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, 5, 0, 5)
+            }
+        )
+    }
+
+    private fun showDiagnose() {
+        clearContent()
+        title("Network Diagnostics")
+
+        val status = card()
+        status.addView(text("INTERNET CONNECTION", 13f, cyan, true))
+        status.addView(
+            text(
+                if (isInternetAvailable()) "Network is available"
+                else "Internet not verified",
+                17f, white, true
+            ).apply { setPadding(0, 12, 0, 8) }
+        )
+        status.addView(text("Wi-Fi: ${if (isConnected()) "Connected" else "Disconnected"}", 13f, muted))
+        content.addView(status)
+
+        addGap()
+        val ping = card()
+        ping.addView(text("CONNECTION TEST", 13f, cyan, true))
+        ping.addView(
+            text("Test connection to Cloudflare (1.1.1.1)", 13f, muted)
+                .apply { setPadding(0, 10, 0, 10) }
+        )
+
+        val result = text("Result: $pingText", 16f, white, true)
+        ping.addView(result)
+
+        addGap(12)
+        val test = actionButton(if (testing) "TESTING..." else "START CONNECTION TEST")
+        test.setOnClickListener {
+            if (!testing) {
+                testing = true
+                result.text = "Checking connection..."
+                test.text = "TESTING..."
+                executor.execute {
+                    val start = System.currentTimeMillis()
+                    val success = try {
+                        Socket().use {
+                            it.connect(InetSocketAddress("1.1.1.1", 443), 4000)
+                        }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    val elapsed = System.currentTimeMillis() - start
+                    handler.post {
+                        testing = false
+                        pingText = if (success) "$elapsed ms (TCP)" else "Connection failed"
+                        result.text = "Result: $pingText"
+                        test.text = "TEST AGAIN"
+                    }
+                }
+            }
+        }
+        ping.addView(test)
+        content.addView(ping)
+
+        addGap()
+        content.addView(
+            text(
+                "Note: This is a TCP connection test, not an ICMP ping. Results depend on your network.",
+                11f, muted
+            )
+        )
+    }
+
+    private fun showHistory() {
+        clearContent()
+        title("Activity History")
+
+        val history = getSharedPreferences("wifi_history", MODE_PRIVATE)
+        val entries = history.getString("entries", "") ?: ""
+
+        val box = card()
+        box.addView(text("RECENT NETWORK CHECKS", 13f, cyan, true))
+        box.addView(
+            text(
+                if (entries.isBlank()) "No history yet.\nRun a connection test to see results here."
+                else entries,
+                14f, muted
+            ).apply { setPadding(0, 14, 0, 0) }
+        )
+        content.addView(box)
+
+        addGap()
+        val save = actionButton("SAVE CURRENT STATUS")
+        save.setOnClickListener {
+            val time = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
+                .format(Date())
+            val entry = "$time  •  ${if (isConnected()) "Wi-Fi connected" else "No Wi-Fi"}"
+            val updated = (entry + "\n" + entries).lines().take(12).joinToString("\n")
+            history.edit().putString("entries", updated).apply()
+            showHistory()
+        }
+        content.addView(save)
+    }
+
+    private fun actionButton(label: String): TextView {
+        return TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(bg)
+            setPadding(16, 16, 16, 16)
+            background = rounded(cyan, 16)
+        }
+    }
+
+    private fun getSsid(): String {
+        return try {
+            val value = wifiManager.connectionInfo.ssid
+            if (value.isNullOrBlank() || value == "<unknown ssid>") "Unavailable"
+            else value.replace("\"", "")
+        } catch (_: Exception) {
+            "Unavailable"
+        }
+    }
+
+    private fun getRssi(): Int {
+        return try { wifiManager.connectionInfo.rssi } catch (_: Exception) { -100 }
+    }
+
+    private fun getSpeed(): Int {
+        return try { wifiManager.connectionInfo.linkSpeed } catch (_: Exception) { 0 }
+    }
+
+    private fun getFrequency(): Int {
+        return try { wifiManager.connectionInfo.frequency } catch (_: Exception) { 0 }
+    }
+
+    private fun getIp(): String {
+        return try {
+            val ip = wifiManager.connectionInfo.ipAddress
+            if (ip == 0) "Unavailable"
+            else "${ip and 255}.${ip shr 8 and 255}.${ip shr 16 and 255}.${ip shr 24 and 255}"
+        } catch (_: Exception) { "Unavailable" }
+    }
+
+    private fun getGateway(): String {
+        return try {
+            val dhcp = wifiManager.dhcpInfo
+            val ip = dhcp.gateway
+            if (ip == 0) "Unavailable"
+            else "${ip and 255}.${ip shr 8 and 255}.${ip shr 16 and 255}.${ip shr 24 and 255}"
+        } catch (_: Exception) { "Unavailable" }
+    }
+
+    private fun isInternetAvailable(): Boolean {
+        val network = connectivity.activeNetwork ?: return false
+        val caps = connectivity.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun refreshWifi() {
+        if (currentPage == "Home") showHome()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        executor.shutdownNow()
+        super.onDestroy()
     }
 }
