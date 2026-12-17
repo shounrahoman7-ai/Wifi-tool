@@ -2,116 +2,195 @@ package com.beginner.wifitool
 
 import android.Manifest
 import android.app.Activity
-import android.os.Bundle
-import android.os.Build
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
-import android.widget.*
-import android.graphics.Color
-import android.view.Gravity
-import android.view.ViewGroup
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
 
     private lateinit var wifiManager: WifiManager
-    private lateinit var info: TextView
     private lateinit var status: TextView
+    private lateinit var info: TextView
+    private lateinit var permissionNote: TextView
+
     private val handler = Handler(Looper.getMainLooper())
 
     private val updater = object : Runnable {
         override fun run() {
             refreshInfo()
-            handler.postDelayed(this, 3000)
+            handler.postDelayed(this, 5000)
         }
     }
+
+    private val bg = Color.rgb(10, 13, 28)
+    private val card = Color.rgb(22, 28, 49)
+    private val pink = Color.rgb(90, 190, 255)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(170, 183, 205)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        wifiManager = applicationContext
-            .getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiManager =
+            applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
 
         createDashboard()
-        askPermissions()
+        checkPermission()
         refreshInfo()
     }
 
     private fun createDashboard() {
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(24, 35, 24, 20)
-        root.setBackgroundColor(Color.rgb(8, 13, 24))
-
         val scroll = ScrollView(this)
+        scroll.setBackgroundColor(bg)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(30), dp(20), dp(24))
+        }
+
+        val heading = TextView(this).apply {
+            text = "WIFI TOOL"
+            textSize = 30f
+            setTextColor(white)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        root.addView(heading)
+
+        val subtitle = TextView(this).apply {
+            text = "SMART NETWORK DIAGNOSTICS"
+            textSize = 11f
+            letterSpacing = 0.13f
+            setTextColor(pink)
+            setPadding(0, dp(5), 0, dp(20))
+        }
+        root.addView(subtitle)
+
+        status = TextView(this).apply {
+            text = "● CHECKING NETWORK..."
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(pink)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(card, 16)
+        }
+        root.addView(status, matchWrap())
+
+        val section = TextView(this).apply {
+            text = "  NETWORK OVERVIEW"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(white)
+            setPadding(0, dp(24), 0, dp(12))
+        }
+        root.addView(section)
+
+        info = TextView(this).apply {
+            text = "Preparing Wi-Fi diagnostics..."
+            textSize = 14f
+            setTextColor(white)
+            setLineSpacing(dp(5).toFloat(), 1f)
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+            background = rounded(card, 18)
+        }
+        root.addView(info, matchWrap())
+
+        permissionNote = TextView(this).apply {
+            text = "Location permission is used only to display Android-restricted Wi-Fi information."
+            textSize = 12f
+            setTextColor(muted)
+            setPadding(dp(4), dp(16), dp(4), dp(8))
+        }
+        root.addView(permissionNote)
+
+        val refresh = Button(this).apply {
+            text = "↻   REFRESH NETWORK"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(36, 105, 170), 14)
+            setOnClickListener { refreshInfo() }
+        }
+        val buttonParams = matchWrap()
+        buttonParams.topMargin = dp(12)
+        root.addView(refresh, buttonParams)
+
+        val footer = TextView(this).apply {
+            text = "\nWIFI TOOL  •  VERSION 1.1\nCREATOR: MD ASHIQUR RAHMAN"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            letterSpacing = 0.06f
+            setTextColor(muted)
+            setPadding(0, dp(26), 0, dp(10))
+        }
+        root.addView(footer)
+
         scroll.addView(root)
-
-        val title = TextView(this)
-        title.text = "WIFI TOOL"
-        title.textSize = 29f
-        title.setTextColor(Color.rgb(54, 224, 189))
-        title.gravity = Gravity.CENTER
-        title.setPadding(0, 15, 0, 8)
-        root.addView(title)
-
-        val creator = TextView(this)
-        creator.text = "CREATOR: MD ASHIQUR RAHMAN  •  V1.0"
-        creator.textSize = 12f
-        creator.setTextColor(Color.LTGRAY)
-        creator.gravity = Gravity.CENTER
-        root.addView(creator)
-
-        status = makeText("Checking network...")
-        status.textSize = 18f
-        status.setTextColor(Color.WHITE)
-        status.setPadding(0, 35, 0, 20)
-        root.addView(status)
-
-        info = makeText("")
-        root.addView(info)
-
-        val refresh = Button(this)
-        refresh.text = "REFRESH NETWORK"
-        refresh.setOnClickListener { refreshInfo() }
-        root.addView(refresh)
-
-        val note = makeText(
-            "\nLIVE MONITOR\nUpdates every 3 seconds.\n\n" +
-            "More diagnostics will be added in future updates."
-        )
-        root.addView(note)
-
         setContentView(scroll)
     }
 
-    private fun makeText(value: String): TextView {
-        return TextView(this).apply {
-            text = value
-            textSize = 15f
-            setTextColor(Color.rgb(220, 232, 245))
-            setPadding(0, 12, 0, 12)
+    private fun checkPermission() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED) {
+            permissionNote.text = "Wi-Fi information permission is active."
+            return
         }
+
+        AlertDialog.Builder(this)
+            .setTitle("Wi-Fi information permission")
+            .setMessage(
+                "Android requires Location permission to show certain Wi-Fi details, " +
+                "such as the connected network name. This app does not need your " +
+                "contacts, SMS, or phone-call permissions."
+            )
+            .setPositiveButton("Continue") { _, _ ->
+                requestPermissions(
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION),
+                    101
+                )
+            }
+            .setNegativeButton("Not now") { _, _ ->
+                permissionNote.text =
+                    "Permission not granted. Basic network status will still work."
+                refreshInfo()
+            }
+            .show()
     }
 
-    private fun askPermissions() {
-        val permissions = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION
-        )
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            permissions.add(Manifest.permission.NEARBY_WIFI_DEVICES)
-        }
-
-        val missing = permissions.filter {
-            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-        }
-
-        if (missing.isNotEmpty()) {
-            requestPermissions(missing.toTypedArray(), 101)
+        if (requestCode == 101) {
+            permissionNote.text =
+                if (grantResults.isNotEmpty() &&
+                    grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    "Wi-Fi information permission is active."
+                } else {
+                    "Permission not granted. Basic network status will still work."
+                }
+            refreshInfo()
         }
     }
 
@@ -127,10 +206,11 @@ class MainActivity : Activity() {
              caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
              caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
 
-        status.text = if (connected)
+        status.text = if (connected) {
             "● NETWORK CONNECTED"
-        else
+        } else {
             "● NO NETWORK CONNECTION"
+        }
 
         val wifiConnected = caps?.hasTransport(
             NetworkCapabilities.TRANSPORT_WIFI
@@ -138,15 +218,15 @@ class MainActivity : Activity() {
 
         if (!wifiConnected) {
             info.text =
-                "Wi-Fi: Not connected\n\n" +
-                "Internet connection: ${if (connected) "Available" else "Unavailable"}"
+                "WIFI STATUS\n\nNot connected to Wi-Fi.\n\n" +
+                "Internet: ${if (connected) "Available" else "Unavailable"}"
             return
         }
 
-        if (checkSelfPermission(
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) != PackageManager.PERMISSION_GRANTED) {
-            info.text = "Location permission required for Wi-Fi details."
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED) {
+            info.text =
+                "Wi-Fi is connected.\n\nGrant Location permission to view Wi-Fi details."
             return
         }
 
@@ -157,15 +237,10 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             val dhcp = wifiManager.dhcpInfo
 
-            val ssid = wifi.ssid
+            val ssid = wifi.ssid?.replace("\"", "") ?: "Unavailable"
             val rssi = wifi.rssi
             val speed = wifi.linkSpeed
             val frequency = wifi.frequency
-
-            val gateway = intToIp(dhcp.gateway)
-            val localIp = intToIp(dhcp.ipAddress)
-            val dns1 = intToIp(dhcp.dns1)
-            val dns2 = intToIp(dhcp.dns2)
 
             info.text =
                 "WIFI DETAILS\n\n" +
@@ -173,23 +248,44 @@ class MainActivity : Activity() {
                 "Signal: $rssi dBm\n\n" +
                 "Link Speed: $speed Mbps\n\n" +
                 "Frequency: $frequency MHz\n\n" +
-                "Local IP: $localIp\n\n" +
-                "Gateway: $gateway\n\n" +
-                "DNS 1: $dns1\n\n" +
-                "DNS 2: $dns2\n\n" +
-                "Updated: ${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())}"
+                "Local IP: ${intToIp(dhcp.ipAddress)}\n\n" +
+                "Gateway: ${intToIp(dhcp.gateway)}\n\n" +
+                "DNS 1: ${intToIp(dhcp.dns1)}\n\n" +
+                "DNS 2: ${intToIp(dhcp.dns2)}\n\n" +
+                "Updated: ${
+                    SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                        .format(Date())
+                }"
         } catch (e: Exception) {
-            info.text = "Could not read Wi-Fi details: ${e.message}"
+            info.text = "Could not read Wi-Fi details.\n${e.message}"
         }
     }
 
     private fun intToIp(value: Int): String {
+        if (value == 0) return "Unavailable"
         return "${value and 255}.${value shr 8 and 255}." +
                "${value shr 16 and 255}.${value shr 24 and 255}"
     }
 
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun matchWrap() =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+
     override fun onResume() {
         super.onResume()
+        handler.removeCallbacks(updater)
         handler.post(updater)
     }
 
